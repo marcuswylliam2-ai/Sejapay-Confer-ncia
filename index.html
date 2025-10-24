@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SejaPay Conferência - Videoconferência Corporativa</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            box-sizing: border-box;
+        }
+        
+        .video-grid {
+            display: grid;
+            gap: 8px;
+            height: 100%;
+        }
+        
+        .video-grid.participants-1 { grid-template-columns: 1fr; }
+        .video-grid.participants-2 { grid-template-columns: 1fr 1fr; }
+        .video-grid.participants-3 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+        .video-grid.participants-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+        .video-grid.participants-5,
+        .video-grid.participants-6 { grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; }
+        .video-grid.participants-7,
+        .video-grid.participants-8,
+        .video-grid.participants-9 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); }
+        .video-grid.participants-10 { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); }
+        
+        .video-container {
+            position: relative;
+            background: #1f2937;
+            border-radius: 8px;
+            overflow: hidden;
+            min-height: 200px;
+        }
+        
+        .video-element {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        .speaking-indicator {
+            border: 3px solid #10b981;
+            animation: pulse 1.5s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { border-color: #10b981; }
+            50% { border-color: #34d399; }
+        }
+        
+        .chat-message {
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .notification {
+            animation: fadeInOut 3s ease-in-out;
+        }
+        
+        @keyframes fadeInOut {
+            0%, 100% { opacity: 0; transform: translateY(-20px); }
+            10%, 90% { opacity: 1; transform: translateY(0); }
+        }
+        
+        .control-button {
+            transition: all 0.2s ease;
+        }
+        
+        .control-button:hover {
+            transform: scale(1.05);
+        }
+        
+        .screen-share-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body class="h-full bg-gray-900 text-white font-sans">
+    <!-- Login Screen -->
+    <div id="loginScreen" class="min-h-full flex items-center justify-center bg-gradient-to-br from-blue-900 to-purple-900">
+        <div class="max-w-md w-full space-y-8 p-8">
+            <div class="text-center">
+                <h1 class="text-4xl font-bold text-white mb-2">SejaPay Conferência</h1>
+                <p class="text-blue-200">Videoconferência Corporativa Segura</p>
+            </div>
+            
+            <form id="loginForm" class="mt-8 space-y-6">
+                <div>
+                    <label for="email" class="block text-sm font-medium text-blue-200 mb-2">E-mail Corporativo</label>
+                    <input id="email" name="email" type="email" required 
+                           class="w-full px-3 py-2 border border-gray-600 rounded-md bg-gray-800 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                           placeholder="seu.email@empresa.com">
+                </div>
+                
+                <div>
+                    <label for="password" class="block text-sm font-medium text-blue-200 mb-2">Senha</label>
+                    <input id="password" name="password" type="password" required 
+                           class="w-full px-3 py-2 border border-gray-600 rounded-md bg-gray-800 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                           placeholder="••••••••">
+                </div>
+                
+                <button type="submit" 
+                        class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    Entrar
+                </button>
+            </form>
+            
+            <div class="mt-6 text-center">
+                <button id="createMeetingBtn" 
+                        class="text-blue-300 hover:text-blue-200 text-sm">
+                    Criar Nova Reunião
+                </button>
+                <span class="text-gray-400 mx-2">|</span>
+                <button id="joinMeetingBtn" 
+                        class="text-blue-300 hover:text-blue-200 text-sm">
+                    Entrar com Link
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Meeting Creation Modal -->
+    <div id="createMeetingModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4">
+            <h2 class="text-xl font-bold mb-4">Criar Nova Reunião</h2>
+            <form id="createMeetingForm">
+                <div class="mb-4">
+                    <label for="meetingTitle" class="block text-sm font-medium mb-2">Título da Reunião</label>
+                    <input id="meetingTitle" type="text" required 
+                           class="w-full px-3 py-2 border border-gray-600 rounded-md bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                           placeholder="Reunião de equipe">
+                </div>
+                
+                <div class="mb-4">
+                    <label class="flex items-center">
+                        <input id="requireApproval" type="checkbox" class="mr-2">
+                        <span class="text-sm">Sala de espera (aprovação do host)</span>
+                    </label>
+                </div>
+                
+                <div class="flex justify-end space-x-3">
+                    <button type="button" id="cancelCreateMeeting" 
+                            class="px-4 py-2 text-gray-400 hover:text-white">
+                        Cancelar
+                    </button>
+                    <button type="submit" 
+                            class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-md">
+                        Criar Reunião
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Join Meeting Modal -->
+    <div id="joinMeetingModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4">
+            <h2 class="text-xl font-bold mb-4">Entrar na Reunião</h2>
+            <form id="joinMeetingForm">
+                <div class="mb-4">
+                    <label for="meetingId" class="block text-sm font-medium mb-2">ID ou Link da Reunião</label>
+                    <input id="meetingId" type="text" required 
+                           class="w-full px-3 py-2 border border-gray-600 rounded-md bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                           placeholder="abc-def-ghi ou https://corpmeet.com/abc-def-ghi">
+                </div>
+                
+                <div class="flex justify-end space-x-3">
+                    <button type="button" id="cancelJoinMeeting" 
+                            class="px-4 py-2 text-gray-400 hover:text-white">
+                        Cancelar
+                    </button>
+                    <button type="submit" 
+                            class="px-4 py-2 bg-green-600 hover:bg-green-700 rounded-md">
+                        Entrar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Waiting Room -->
+    <div id="waitingRoom" class="hidden min-h-full flex items-center justify-center bg-gray-900">
+        <div class="text-center">
+            <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-500 mx-auto mb-4"></div>
+            <h2 class="text-2xl font-bold mb-2">Aguardando aprovação...</h2>
+            <p class="text-gray-400">O host da reunião precisa aprovar sua entrada</p>
+            <button id="leaveWaitingRoom" 
+                    class="mt-4 px-4 py-2 bg-red-600 hover:bg-red-700 rounded-md">
+                Sair da Sala de Espera
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Meeting Interface -->
+    <div id="meetingInterface" class="hidden h-full flex flex-col">
+        <!-- Header -->
+        <header class="bg-gray-800 px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-4">
+                <h1 class="text-lg font-semibold" id="meetingTitle">Reunião Corporativa</h1>
+                <div class="flex items-center space-x-2 text-sm text-gray-400">
+                    <i class="fas fa-clock"></i>
+                    <span id="meetingTimer">00:00</span>
+                </div>
+            </div>
+            
+            <div class="flex items-center space-x-4">
+                <div class="flex items-center space-x-2 text-sm">
+                    <i class="fas fa-users text-green-500"></i>
+                    <span id="participantCount">1</span>
+                </div>
+                
+                <button id="copyLinkBtn" 
+                        class="px-3 py-1 bg-blue-600 hover:bg-blue-700 rounded text-sm">
+                    <i class="fas fa-link mr-1"></i>
+                    Copiar Link
+                </button>
+                
+                <div class="relative">
+                    <button id="settingsBtn" 
+                            class="p-2 hover:bg-gray-700 rounded">
+                        <i class="fas fa-cog"></i>
+                    </button>
+                    
+                    <!-- Settings Dropdown -->
+                    <div id="settingsDropdown" class="hidden absolute right-0 mt-2 w-48 bg-gray-700 rounded-md shadow-lg z-10">
+                        <div class="py-1">
+                            <div class="px-4 py-2 text-sm text-gray-300">Qualidade do Vídeo</div>
+                            <button class="quality-option w-full text-left px-4 py-2 text-sm hover:bg-gray-600" data-quality="auto">Auto</button>
+                            <button class="quality-option w-full text-left px-4 py-2 text-sm hover:bg-gray-600" data-quality="360p">360p</button>
+                            <button class="quality-option w-full text-left px-4 py-2 text-sm hover:bg-gray-600" data-quality="720p">720p</button>
+                            <button class="quality-option w-full text-left px-4 py-2 text-sm hover:bg-gray-600" data-quality="1080p">1080p</button>
+                            <hr class="border-gray-600 my-1">
+                            <button id="toggleTheme" class="w-full text-left px-4 py-2 text-sm hover:bg-gray-600">
+                                <i class="fas fa-moon mr-2"></i>Tema Escuro
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex overflow-hidden">
+            <!-- Video Grid -->
+            <div class="flex-1 p-4 relative">
+                <div id="videoGrid" class="video-grid participants-1 h-full">
+                    <!-- Local Video -->
+                    <div class="video-container" id="localVideoContainer">
+                        <video id="localVideo" class="video-element" muted autoplay playsinline></video>
+                        <div class="absolute bottom-2 left-2 bg-black bg-opacity-50 px-2 py-1 rounded text-sm">
+                            Você
+                        </div>
+                        <div class="absolute top-2 right-2">
+                            <button id="mirrorToggle" class="p-1 bg-black bg-opacity-50 rounded hover:bg-opacity-70">
+                                <i class="fas fa-arrows-alt-h text-xs"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Screen Share Overlay -->
+                <div id="screenShareOverlay" class="hidden screen-share-overlay">
+                    <div class="text-center">
+                        <video id="screenShareVideo" class="max-w-full max-h-full"></video>
+                        <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 bg-black bg-opacity-75 px-4 py-2 rounded">
+                            <span id="screenShareUser">Usuário</span> está compartilhando a tela
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Notifications -->
+                <div id="notifications" class="absolute top-4 right-4 space-y-2 z-40"></div>
+            </div>
+
+            <!-- Side Panel -->
+            <div id="sidePanel" class="hidden w-80 bg-gray-800 border-l border-gray-700 flex flex-col">
+                <!-- Panel Tabs -->
+                <div class="flex border-b border-gray-700">
+                    <button id="chatTab" class="flex-1 py-3 px-4 text-sm font-medium border-b-2 border-blue-500 text-blue-500">
+                        Chat
+                    </button>
+                    <button id="participantsTab" class="flex-1 py-3 px-4 text-sm font-medium text-gray-400 hover:text-white">
+                        Participantes
+                    </button>
+                </div>
+
+                <!-- Chat Panel -->
+                <div id="chatPanel" class="flex-1 flex flex-col">
+                    <div id="chatMessages" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+                    
+                    <form id="chatForm" class="p-4 border-t border-gray-700">
+                        <div class="flex space-x-2">
+                            <input id="chatInput" type="text" placeholder="Digite sua mensagem..." 
+                                   class="flex-1 px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-md">
+                                <i class="fas fa-paper-plane"></i>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Participants Panel -->
+                <div id="participantsPanel" class="hidden flex-1 overflow-y-auto p-4">
+                    <div id="participantsList" class="space-y-2"></div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Control Bar -->
+        <div class="bg-gray-800 px-4 py-3 flex items-center justify-center space-x-4">
+            <button id="micToggle" class="control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full">
+                <i class="fas fa-microphone"></i>
+            </button>
+            
+            <button id="cameraToggle" class="control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full">
+                <i class="fas fa-video"></i>
+            </button>
+            
+            <button id="screenShareToggle" class="control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full">
+                <i class="fas fa-desktop"></i>
+            </button>
+            
+            <button id="chatToggle" class="control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full">
+                <i class="fas fa-comment"></i>
+            </button>
+            
+            <button id="participantsToggle" class="control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full">
+                <i class="fas fa-users"></i>
+            </button>
+            
+            <button id="recordToggle" class="control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full">
+                <i class="fas fa-record-vinyl"></i>
+            </button>
+            
+            <button id="reactionsToggle" class="control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full">
+                <i class="fas fa-smile"></i>
+            </button>
+            
+            <button id="leaveMeeting" class="control-button p-3 bg-red-600 hover:bg-red-700 rounded-full ml-8">
+                <i class="fas fa-phone-slash"></i>
+            </button>
+        </div>
+
+        <!-- Reactions Popup -->
+        <div id="reactionsPopup" class="hidden absolute bottom-20 left-1/2 transform -translate-x-1/2 bg-gray-800 rounded-lg p-2 flex space-x-2 z-30">
+            <button class="reaction-btn p-2 hover:bg-gray-700 rounded" data-reaction="👍">👍</button>
+            <button class="reaction-btn p-2 hover:bg-gray-700 rounded" data-reaction="👏">👏</button>
+            <button class="reaction-btn p-2 hover:bg-gray-700 rounded" data-reaction="😊">😊</button>
+            <button class="reaction-btn p-2 hover:bg-gray-700 rounded" data-reaction="❤️">❤️</button>
+            <button class="reaction-btn p-2 hover:bg-gray-700 rounded" data-reaction="😮">😮</button>
+            <button class="reaction-btn p-2 hover:bg-gray-700 rounded" data-reaction="😢">😢</button>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let currentUser = null;
+        let currentMeeting = null;
+        let localStream = null;
+        let screenStream = null;
+        let peerConnections = {};
+        let isHost = false;
+        let isMicOn = true;
+        let isCameraOn = true;
+        let isScreenSharing = false;
+        let isRecording = false;
+        let meetingStartTime = null;
+        let timerInterval = null;
+        let chatHistory = [];
+        let participants = {};
+
+        // DOM elements
+        const loginScreen = document.getElementById('loginScreen');
+        const meetingInterface = document.getElementById('meetingInterface');
+        const waitingRoom = document.getElementById('waitingRoom');
+        const createMeetingModal = document.getElementById('createMeetingModal');
+        const joinMeetingModal = document.getElementById('joinMeetingModal');
+        const sidePanel = document.getElementById('sidePanel');
+        const videoGrid = document.getElementById('videoGrid');
+        const localVideo = document.getElementById('localVideo');
+        const chatMessages = document.getElementById('chatMessages');
+        const chatInput = document.getElementById('chatInput');
+        const participantsList = document.getElementById('participantsList');
+        const notifications = document.getElementById('notifications');
+
+        // Initialize application
+        document.addEventListener('DOMContentLoaded', function() {
+            setupEventListeners();
+            checkExistingSession();
+        });
+
+        function setupEventListeners() {
+            // Login form
+            document.getElementById('loginForm').addEventListener('submit', handleLogin);
+            
+            // Meeting creation/joining
+            document.getElementById('createMeetingBtn').addEventListener('click', showCreateMeetingModal);
+            document.getElementById('joinMeetingBtn').addEventListener('click', showJoinMeetingModal);
+            document.getElementById('createMeetingForm').addEventListener('submit', handleCreateMeeting);
+            document.getElementById('joinMeetingForm').addEventListener('submit', handleJoinMeeting);
+            
+            // Modal controls
+            document.getElementById('cancelCreateMeeting').addEventListener('click', hideCreateMeetingModal);
+            document.getElementById('cancelJoinMeeting').addEventListener('click', hideJoinMeetingModal);
+            
+            // Meeting controls
+            document.getElementById('micToggle').addEventListener('click', toggleMicrophone);
+            document.getElementById('cameraToggle').addEventListener('click', toggleCamera);
+            document.getElementById('screenShareToggle').addEventListener('click', toggleScreenShare);
+            document.getElementById('chatToggle').addEventListener('click', toggleChat);
+            document.getElementById('participantsToggle').addEventListener('click', toggleParticipants);
+            document.getElementById('recordToggle').addEventListener('click', toggleRecording);
+            document.getElementById('reactionsToggle').addEventListener('click', toggleReactions);
+            document.getElementById('leaveMeeting').addEventListener('click', leaveMeeting);
+            
+            // Chat
+            document.getElementById('chatForm').addEventListener('submit', sendChatMessage);
+            document.getElementById('chatTab').addEventListener('click', showChatPanel);
+            document.getElementById('participantsTab').addEventListener('click', showParticipantsPanel);
+            
+            // Settings
+            document.getElementById('settingsBtn').addEventListener('click', toggleSettings);
+            document.getElementById('copyLinkBtn').addEventListener('click', copyMeetingLink);
+            document.getElementById('mirrorToggle').addEventListener('click', toggleMirror);
+            
+            // Quality settings
+            document.querySelectorAll('.quality-option').forEach(btn => {
+                btn.addEventListener('click', (e) => changeVideoQuality(e.target.dataset.quality));
+            });
+            
+            // Reactions
+            document.querySelectorAll('.reaction-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => sendReaction(e.target.dataset.reaction));
+            });
+            
+            // Waiting room
+            document.getElementById('leaveWaitingRoom').addEventListener('click', () => {
+                showScreen('login');
+            });
+            
+            // Click outside to close modals
+            document.addEventListener('click', (e) => {
+                if (e.target === createMeetingModal) hideCreateMeetingModal();
+                if (e.target === joinMeetingModal) hideJoinMeetingModal();
+                if (!document.getElementById('settingsBtn').contains(e.target) && 
+                    !document.getElementById('settingsDropdown').contains(e.target)) {
+                    document.getElementById('settingsDropdown').classList.add('hidden');
+                }
+            });
+        }
+
+        function checkExistingSession() {
+            const savedUser = localStorage.getItem('sejaPayUser');
+            if (savedUser) {
+                currentUser = JSON.parse(savedUser);
+                // Auto-join if there's a meeting ID in URL
+                const urlParams = new URLSearchParams(window.location.search);
+                const meetingId = urlParams.get('meeting');
+                if (meetingId) {
+                    joinMeetingById(meetingId);
+                }
+            }
+        }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            
+            // Simulate authentication
+            if (email.includes('@') && password.length >= 6) {
+                currentUser = {
+                    id: generateId(),
+                    email: email,
+                    name: email.split('@')[0],
+                    avatar: generateAvatar(email)
+                };
+                
+                localStorage.setItem('sejaPayUser', JSON.stringify(currentUser));
+                showNotification('Login realizado com sucesso!', 'success');
+                
+                // Check if joining a specific meeting
+                const urlParams = new URLSearchParams(window.location.search);
+                const meetingId = urlParams.get('meeting');
+                if (meetingId) {
+                    joinMeetingById(meetingId);
+                } else {
+                    showScreen('login'); // Stay on login screen to choose action
+                }
+            } else {
+                showNotification('Credenciais inválidas. Use um e-mail válido e senha com pelo menos 6 caracteres.', 'error');
+            }
+        }
+
+        function showCreateMeetingModal() {
+            if (!currentUser) {
+                showNotification('Faça login primeiro', 'error');
+                return;
+            }
+            createMeetingModal.classList.remove('hidden');
+        }
+
+        function hideCreateMeetingModal() {
+            createMeetingModal.classList.add('hidden');
+        }
+
+        function showJoinMeetingModal() {
+            if (!currentUser) {
+                showNotification('Faça login primeiro', 'error');
+                return;
+            }
+            joinMeetingModal.classList.remove('hidden');
+        }
+
+        function hideJoinMeetingModal() {
+            joinMeetingModal.classList.add('hidden');
+        }
+
+        function handleCreateMeeting(e) {
+            e.preventDefault();
+            const title = document.getElementById('meetingTitle').value;
+            const requireApproval = document.getElementById('requireApproval').checked;
+            
+            currentMeeting = {
+                id: generateMeetingId(),
+                title: title,
+                host: currentUser.id,
+                requireApproval: requireApproval,
+                participants: {},
+                createdAt: new Date()
+            };
+            
+            isHost = true;
+            hideCreateMeetingModal();
+            startMeeting();
+        }
+
+        function handleJoinMeeting(e) {
+            e.preventDefault();
+            const meetingInput = document.getElementById('meetingId').value;
+            const meetingId = extractMeetingId(meetingInput);
+            
+            hideJoinMeetingModal();
+            joinMeetingById(meetingId);
+        }
+
+        function joinMeetingById(meetingId) {
+            // Simulate meeting lookup
+            currentMeeting = {
+                id: meetingId,
+                title: 'Reunião Corporativa',
+                host: 'host-id',
+                requireApproval: Math.random() > 0.5,
+                participants: {},
+                createdAt: new Date()
+            };
+            
+            isHost = currentUser.id === currentMeeting.host;
+            
+            if (currentMeeting.requireApproval && !isHost) {
+                showScreen('waiting');
+                // Simulate approval after 3 seconds
+                setTimeout(() => {
+                    startMeeting();
+                }, 3000);
+            } else {
+                startMeeting();
+            }
+        }
+
+        async function startMeeting() {
+            try {
+                await initializeMedia();
+                showScreen('meeting');
+                startMeetingTimer();
+                updateParticipantsList();
+                showNotification('Conectado à reunião!', 'success');
+                
+                // Update meeting title
+                document.getElementById('meetingTitle').textContent = currentMeeting.title;
+                
+                // Add current user to participants
+                participants[currentUser.id] = {
+                    ...currentUser,
+                    isHost: isHost,
+                    isMicOn: isMicOn,
+                    isCameraOn: isCameraOn,
+                    joinedAt: new Date()
+                };
+                
+                updateParticipantCount();
+                
+                // Simulate other participants joining
+                setTimeout(() => simulateParticipantJoin(), 2000);
+                setTimeout(() => simulateParticipantJoin(), 5000);
+                
+            } catch (error) {
+                console.error('Error starting meeting:', error);
+                showNotification('Erro ao iniciar reunião: ' + error.message, 'error');
+            }
+        }
+
+        async function initializeMedia() {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 1280, height: 720 },
+                    audio: { echoCancellation: true, noiseSuppression: true }
+                });
+                
+                localVideo.srcObject = localStream;
+                updateMediaControls();
+                
+            } catch (error) {
+                throw new Error('Não foi possível acessar câmera/microfone');
+            }
+        }
+
+        function simulateParticipantJoin() {
+            const names = ['Ana Silva', 'Carlos Santos', 'Maria Oliveira', 'João Costa', 'Fernanda Lima'];
+            const randomName = names[Math.floor(Math.random() * names.length)];
+            const participantId = generateId();
+            
+            participants[participantId] = {
+                id: participantId,
+                name: randomName,
+                email: randomName.toLowerCase().replace(' ', '.') + '@empresa.com',
+                avatar: generateAvatar(randomName),
+                isHost: false,
+                isMicOn: Math.random() > 0.3,
+                isCameraOn: Math.random() > 0.2,
+                joinedAt: new Date()
+            };
+            
+            addParticipantVideo(participantId);
+            updateParticipantsList();
+            updateParticipantCount();
+            updateVideoGrid();
+            
+            showNotification(`${randomName} entrou na reunião`, 'info');
+            
+            // Simulate chat message
+            setTimeout(() => {
+                addChatMessage({
+                    id: generateId(),
+                    senderId: participantId,
+                    senderName: randomName,
+                    message: 'Olá pessoal! 👋',
+                    timestamp: new Date()
+                });
+            }, Math.random() * 3000 + 1000);
+        }
+
+        function addParticipantVideo(participantId) {
+            const participant = participants[participantId];
+            const videoContainer = document.createElement('div');
+            videoContainer.className = 'video-container';
+            videoContainer.id = `video-${participantId}`;
+            
+            // Create video element (simulated)
+            const video = document.createElement('div');
+            video.className = 'video-element bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center';
+            video.innerHTML = `
+                <div class="text-center">
+                    <div class="w-16 h-16 bg-white bg-opacity-20 rounded-full flex items-center justify-center mb-2 mx-auto">
+                        <span class="text-2xl font-bold">${participant.name.charAt(0)}</span>
+                    </div>
+                    <div class="text-sm opacity-75">${participant.isCameraOn ? 'Câmera ligada' : 'Câmera desligada'}</div>
+                </div>
+            `;
+            
+            // Name label
+            const nameLabel = document.createElement('div');
+            nameLabel.className = 'absolute bottom-2 left-2 bg-black bg-opacity-50 px-2 py-1 rounded text-sm';
+            nameLabel.textContent = participant.name;
+            
+            // Mic status
+            const micStatus = document.createElement('div');
+            micStatus.className = `absolute top-2 left-2 p-1 rounded ${participant.isMicOn ? 'bg-green-500' : 'bg-red-500'}`;
+            micStatus.innerHTML = `<i class="fas fa-microphone${participant.isMicOn ? '' : '-slash'} text-xs"></i>`;
+            
+            videoContainer.appendChild(video);
+            videoContainer.appendChild(nameLabel);
+            videoContainer.appendChild(micStatus);
+            
+            videoGrid.appendChild(videoContainer);
+        }
+
+        function updateVideoGrid() {
+            const participantCount = Object.keys(participants).length;
+            videoGrid.className = `video-grid participants-${Math.min(participantCount, 10)}`;
+        }
+
+        function updateParticipantCount() {
+            document.getElementById('participantCount').textContent = Object.keys(participants).length;
+        }
+
+        function updateParticipantsList() {
+            participantsList.innerHTML = '';
+            
+            Object.values(participants).forEach(participant => {
+                const participantElement = document.createElement('div');
+                participantElement.className = 'flex items-center justify-between p-2 hover:bg-gray-700 rounded';
+                
+                participantElement.innerHTML = `
+                    <div class="flex items-center space-x-3">
+                        <div class="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-sm font-bold">
+                            ${participant.name.charAt(0)}
+                        </div>
+                        <div>
+                            <div class="text-sm font-medium">${participant.name}</div>
+                            <div class="text-xs text-gray-400">${participant.isHost ? 'Host' : 'Participante'}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-1">
+                        <div class="w-2 h-2 rounded-full ${participant.isMicOn ? 'bg-green-500' : 'bg-red-500'}"></div>
+                        <div class="w-2 h-2 rounded-full ${participant.isCameraOn ? 'bg-green-500' : 'bg-red-500'}"></div>
+                        ${isHost && participant.id !== currentUser.id ? `
+                            <button class="text-xs text-red-400 hover:text-red-300 ml-2" onclick="removeParticipant('${participant.id}')">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        ` : ''}
+                    </div>
+                `;
+                
+                participantsList.appendChild(participantElement);
+            });
+        }
+
+        function removeParticipant(participantId) {
+            if (!isHost) return;
+            
+            const participant = participants[participantId];
+            delete participants[participantId];
+            
+            const videoElement = document.getElementById(`video-${participantId}`);
+            if (videoElement) {
+                videoElement.remove();
+            }
+            
+            updateParticipantsList();
+            updateParticipantCount();
+            updateVideoGrid();
+            
+            showNotification(`${participant.name} foi removido da reunião`, 'info');
+        }
+
+        function startMeetingTimer() {
+            meetingStartTime = new Date();
+            timerInterval = setInterval(updateMeetingTimer, 1000);
+        }
+
+        function updateMeetingTimer() {
+            if (!meetingStartTime) return;
+            
+            const elapsed = Math.floor((new Date() - meetingStartTime) / 1000);
+            const minutes = Math.floor(elapsed / 60);
+            const seconds = elapsed % 60;
+            
+            document.getElementById('meetingTimer').textContent = 
+                `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+        }
+
+        function toggleMicrophone() {
+            isMicOn = !isMicOn;
+            
+            if (localStream) {
+                localStream.getAudioTracks().forEach(track => {
+                    track.enabled = isMicOn;
+                });
+            }
+            
+            updateMediaControls();
+            
+            if (participants[currentUser.id]) {
+                participants[currentUser.id].isMicOn = isMicOn;
+                updateParticipantsList();
+            }
+            
+            showNotification(`Microfone ${isMicOn ? 'ligado' : 'desligado'}`, 'info');
+        }
+
+        function toggleCamera() {
+            isCameraOn = !isCameraOn;
+            
+            if (localStream) {
+                localStream.getVideoTracks().forEach(track => {
+                    track.enabled = isCameraOn;
+                });
+            }
+            
+            updateMediaControls();
+            
+            if (participants[currentUser.id]) {
+                participants[currentUser.id].isCameraOn = isCameraOn;
+                updateParticipantsList();
+            }
+            
+            showNotification(`Câmera ${isCameraOn ? 'ligada' : 'desligada'}`, 'info');
+        }
+
+        async function toggleScreenShare() {
+            if (!isScreenSharing) {
+                try {
+                    screenStream = await navigator.mediaDevices.getDisplayMedia({
+                        video: true,
+                        audio: true
+                    });
+                    
+                    document.getElementById('screenShareVideo').srcObject = screenStream;
+                    document.getElementById('screenShareUser').textContent = currentUser.name;
+                    document.getElementById('screenShareOverlay').classList.remove('hidden');
+                    
+                    isScreenSharing = true;
+                    updateMediaControls();
+                    showNotification('Compartilhamento de tela iniciado', 'success');
+                    
+                    screenStream.getVideoTracks()[0].addEventListener('ended', () => {
+                        stopScreenShare();
+                    });
+                    
+                } catch (error) {
+                    showNotification('Erro ao compartilhar tela: ' + error.message, 'error');
+                }
+            } else {
+                stopScreenShare();
+            }
+        }
+
+        function stopScreenShare() {
+            if (screenStream) {
+                screenStream.getTracks().forEach(track => track.stop());
+                screenStream = null;
+            }
+            
+            document.getElementById('screenShareOverlay').classList.add('hidden');
+            isScreenSharing = false;
+            updateMediaControls();
+            showNotification('Compartilhamento de tela encerrado', 'info');
+        }
+
+        function updateMediaControls() {
+            const micBtn = document.getElementById('micToggle');
+            const cameraBtn = document.getElementById('cameraToggle');
+            const screenBtn = document.getElementById('screenShareToggle');
+            
+            micBtn.className = `control-button p-3 rounded-full ${isMicOn ? 'bg-gray-700 hover:bg-gray-600' : 'bg-red-600 hover:bg-red-700'}`;
+            micBtn.innerHTML = `<i class="fas fa-microphone${isMicOn ? '' : '-slash'}"></i>`;
+            
+            cameraBtn.className = `control-button p-3 rounded-full ${isCameraOn ? 'bg-gray-700 hover:bg-gray-600' : 'bg-red-600 hover:bg-red-700'}`;
+            cameraBtn.innerHTML = `<i class="fas fa-video${isCameraOn ? '' : '-slash'}"></i>`;
+            
+            screenBtn.className = `control-button p-3 rounded-full ${isScreenSharing ? 'bg-blue-600 hover:bg-blue-700' : 'bg-gray-700 hover:bg-gray-600'}`;
+        }
+
+        function toggleChat() {
+            const isVisible = !sidePanel.classList.contains('hidden');
+            const isChatActive = document.getElementById('chatTab').classList.contains('text-blue-500');
+            
+            if (!isVisible || !isChatActive) {
+                sidePanel.classList.remove('hidden');
+                showChatPanel();
+            } else {
+                sidePanel.classList.add('hidden');
+            }
+        }
+
+        function toggleParticipants() {
+            const isVisible = !sidePanel.classList.contains('hidden');
+            const isParticipantsActive = document.getElementById('participantsTab').classList.contains('text-blue-500');
+            
+            if (!isVisible || !isParticipantsActive) {
+                sidePanel.classList.remove('hidden');
+                showParticipantsPanel();
+            } else {
+                sidePanel.classList.add('hidden');
+            }
+        }
+
+        function showChatPanel() {
+            document.getElementById('chatTab').className = 'flex-1 py-3 px-4 text-sm font-medium border-b-2 border-blue-500 text-blue-500';
+            document.getElementById('participantsTab').className = 'flex-1 py-3 px-4 text-sm font-medium text-gray-400 hover:text-white';
+            document.getElementById('chatPanel').classList.remove('hidden');
+            document.getElementById('participantsPanel').classList.add('hidden');
+        }
+
+        function showParticipantsPanel() {
+            document.getElementById('participantsTab').className = 'flex-1 py-3 px-4 text-sm font-medium border-b-2 border-blue-500 text-blue-500';
+            document.getElementById('chatTab').className = 'flex-1 py-3 px-4 text-sm font-medium text-gray-400 hover:text-white';
+            document.getElementById('participantsPanel').classList.remove('hidden');
+            document.getElementById('chatPanel').classList.add('hidden');
+        }
+
+        function sendChatMessage(e) {
+            e.preventDefault();
+            const message = chatInput.value.trim();
+            if (!message) return;
+            
+            const chatMessage = {
+                id: generateId(),
+                senderId: currentUser.id,
+                senderName: currentUser.name,
+                message: message,
+                timestamp: new Date()
+            };
+            
+            addChatMessage(chatMessage);
+            chatInput.value = '';
+            
+            // Simulate response from another participant
+            setTimeout(() => {
+                const participants_list = Object.values(participants).filter(p => p.id !== currentUser.id);
+                if (participants_list.length > 0) {
+                    const randomParticipant = participants_list[Math.floor(Math.random() * participants_list.length)];
+                    const responses = ['Concordo!', 'Boa ideia!', 'Vamos discutir isso', 'Interessante ponto', '👍'];
+                    const randomResponse = responses[Math.floor(Math.random() * responses.length)];
+                    
+                    addChatMessage({
+                        id: generateId(),
+                        senderId: randomParticipant.id,
+                        senderName: randomParticipant.name,
+                        message: randomResponse,
+                        timestamp: new Date()
+                    });
+                }
+            }, Math.random() * 2000 + 500);
+        }
+
+        function addChatMessage(message) {
+            chatHistory.push(message);
+            
+            const messageElement = document.createElement('div');
+            messageElement.className = 'chat-message';
+            
+            const isOwnMessage = message.senderId === currentUser.id;
+            const time = message.timestamp.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            
+            messageElement.innerHTML = `
+                <div class="flex ${isOwnMessage ? 'justify-end' : 'justify-start'}">
+                    <div class="max-w-xs ${isOwnMessage ? 'bg-blue-600' : 'bg-gray-700'} rounded-lg px-3 py-2">
+                        ${!isOwnMessage ? `<div class="text-xs text-gray-300 mb-1">${message.senderName}</div>` : ''}
+                        <div class="text-sm">${message.message}</div>
+                        <div class="text-xs text-gray-300 mt-1">${time}</div>
+                    </div>
+                </div>
+            `;
+            
+            chatMessages.appendChild(messageElement);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            
+            // Play notification sound (simulated)
+            if (!isOwnMessage) {
+                showNotification(`Nova mensagem de ${message.senderName}`, 'info');
+            }
+        }
+
+        function toggleRecording() {
+            isRecording = !isRecording;
+            const recordBtn = document.getElementById('recordToggle');
+            
+            if (isRecording) {
+                recordBtn.className = 'control-button p-3 bg-red-600 hover:bg-red-700 rounded-full animate-pulse';
+                showNotification('Gravação iniciada', 'success');
+            } else {
+                recordBtn.className = 'control-button p-3 bg-gray-700 hover:bg-gray-600 rounded-full';
+                showNotification('Gravação encerrada', 'info');
+            }
+        }
+
+        function toggleReactions() {
+            const popup = document.getElementById('reactionsPopup');
+            popup.classList.toggle('hidden');
+        }
+
+        function sendReaction(emoji) {
+            showNotification(`Você reagiu com ${emoji}`, 'info');
+            document.getElementById('reactionsPopup').classList.add('hidden');
+            
+            // Show reaction animation
+            const reactionElement = document.createElement('div');
+            reactionElement.className = 'absolute bottom-20 left-1/2 transform -translate-x-1/2 text-4xl animate-bounce z-40';
+            reactionElement.textContent = emoji;
+            reactionElement.style.animation = 'fadeInOut 2s ease-in-out';
+            
+            document.querySelector('#meetingInterface main').appendChild(reactionElement);
+            
+            setTimeout(() => {
+                reactionElement.remove();
+            }, 2000);
+        }
+
+        function toggleSettings() {
+            document.getElementById('settingsDropdown').classList.toggle('hidden');
+        }
+
+        function changeVideoQuality(quality) {
+            showNotification(`Qualidade alterada para ${quality}`, 'info');
+            document.getElementById('settingsDropdown').classList.add('hidden');
+        }
+
+        function copyMeetingLink() {
+            const link = `${window.location.origin}${window.location.pathname}?meeting=${currentMeeting.id}`;
+            navigator.clipboard.writeText(link).then(() => {
+                showNotification('Link copiado para a área de transferência!', 'success');
+            }).catch(() => {
+                showNotification('Erro ao copiar link', 'error');
+            });
+        }
+
+        function toggleMirror() {
+            const video = document.getElementById('localVideo');
+            if (video.style.transform === 'scaleX(-1)') {
+                video.style.transform = '';
+            } else {
+                video.style.transform = 'scaleX(-1)';
+            }
+        }
+
+        function leaveMeeting() {
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+            }
+            
+            if (screenStream) {
+                screenStream.getTracks().forEach(track => track.stop());
+            }
+            
+            if (timerInterval) {
+                clearInterval(timerInterval);
+            }
+            
+            // Reset state
+            currentMeeting = null;
+            participants = {};
+            chatHistory = [];
+            isHost = false;
+            isMicOn = true;
+            isCameraOn = true;
+            isScreenSharing = false;
+            isRecording = false;
+            
+            showScreen('login');
+            showNotification('Você saiu da reunião', 'info');
+        }
+
+        function showScreen(screen) {
+            loginScreen.classList.add('hidden');
+            meetingInterface.classList.add('hidden');
+            waitingRoom.classList.add('hidden');
+            
+            switch (screen) {
+                case 'login':
+                    loginScreen.classList.remove('hidden');
+                    break;
+                case 'meeting':
+                    meetingInterface.classList.remove('hidden');
+                    break;
+                case 'waiting':
+                    waitingRoom.classList.remove('hidden');
+                    break;
+            }
+        }
+
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `notification p-3 rounded-lg text-sm font-medium ${
+                type === 'success' ? 'bg-green-600' : 
+                type === 'error' ? 'bg-red-600' : 
+                type === 'warning' ? 'bg-yellow-600' : 'bg-blue-600'
+            }`;
+            notification.textContent = message;
+            
+            notifications.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.remove();
+            }, 3000);
+        }
+
+        // Utility functions
+        function generateId() {
+            return Math.random().toString(36).substr(2, 9);
+        }
+
+        function generateMeetingId() {
+            const chars = 'abcdefghijklmnopqrstuvwxyz';
+            let result = '';
+            for (let i = 0; i < 3; i++) {
+                if (i > 0) result += '-';
+                for (let j = 0; j < 3; j++) {
+                    result += chars.charAt(Math.floor(Math.random() * chars.length));
+                }
+            }
+            return result;
+        }
+
+        function extractMeetingId(input) {
+            // Extract meeting ID from URL or direct input
+            const match = input.match(/([a-z]{3}-[a-z]{3}-[a-z]{3})/);
+            return match ? match[1] : input.replace(/[^a-z-]/g, '');
+        }
+
+        function generateAvatar(name) {
+            const colors = ['bg-red-500', 'bg-blue-500', 'bg-green-500', 'bg-yellow-500', 'bg-purple-500'];
+            return colors[name.length % colors.length];
+        }
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'993bc323d44a4812',t:'MTc2MTMzMjkwMC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
